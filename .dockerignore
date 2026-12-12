@@ -1,0 +1,12 @@
+**
+!pyproject.toml
+!uv.lock
+!commerceflow/
+!commerceflow/**
+!dags/
+!dags/**
+!dbt/
+!dbt/**
+**/__pycache__/
+**/target/
+**/logs/

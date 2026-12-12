@@ -1,0 +1,30 @@
+[project]
+name = "commerceflow"
+version = "0.1.0"
+requires-python = ">=3.13,<3.14"
+dependencies = ["psycopg[binary]==3.2.13"]
+
+[project.optional-dependencies]
+live = [
+    "confluent-kafka==2.12.2",
+    "dbt-core==1.11.9",
+    "dbt-postgres==1.11.0",
+]
+
+[dependency-groups]
+dev = ["pytest==8.4.2", "ruff==0.14.14"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
+
+[tool.ruff]
+target-version = "py313"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "UP", "B"]

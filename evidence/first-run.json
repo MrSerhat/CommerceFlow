@@ -1,0 +1,52 @@
+{
+  "scope": "independent temporary project copy, locked environment, isolated PostgreSQL database",
+  "dataset": "commerce-events v1.0.0",
+  "load": "Processed 90 non-blank input rows",
+  "check": {
+    "accepted_events": 74,
+    "quarantined_records": 4,
+    "silver_orders": 60,
+    "fact_rows": 60,
+    "unresolved_facts": 0,
+    "paid_orders": 58,
+    "reported_orders": 58,
+    "silver_paid_cents": "1421226",
+    "gold_paid_cents": "1421226",
+    "overlapping_customer_intervals": 0,
+    "checks": {
+      "orders_present": true,
+      "all_orders_at_fact_grain": true,
+      "dimensions_resolved": true,
+      "customer_intervals_disjoint": true,
+      "order_counts_reconcile": true,
+      "cents_reconcile": true
+    }
+  },
+  "replay_unchanged": true,
+  "sales_sample": [
+    {
+      "sales_day": "2025-01-01",
+      "region": "APAC",
+      "paid_orders": 8,
+      "gross_cents": "174104"
+    },
+    {
+      "sales_day": "2025-01-01",
+      "region": "EU",
+      "paid_orders": 18,
+      "gross_cents": "451029"
+    },
+    {
+      "sales_day": "2025-01-01",
+      "region": "NA",
+      "paid_orders": 9,
+      "gross_cents": "201975"
+    },
+    {
+      "sales_day": "2025-01-02",
+      "region": "APAC",
+      "paid_orders": 6,
+      "gross_cents": "155462"
+    }
+  ]
+}
