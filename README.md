@@ -1,8 +1,19 @@
 # CommerceFlow
 
-CommerceFlow turns synthetic commerce change events into reconciled daily paid-order and gross
-sales figures by customer region. This PostgreSQL vertical slice demonstrates atomic loads,
-late history correction, dimensional modeling and replay across Bronze, Silver and Gold.
+[![CI](https://github.com/MrSerhat/CommerceFlow/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/MrSerhat/CommerceFlow/actions/workflows/ci.yml)
+
+CommerceFlow turns PostgreSQL change events into reconciled daily paid orders and sales by
+customer region. The pipeline uses Debezium, Kafka, Airflow and dbt. The local demonstration
+uses synthetic events and keeps source state separate from the analytics warehouse.
+
+## Review the project
+
+- [Architecture and technical decisions](ARCHITECTURE.md)
+- [CDC and recovery result](evidence/operations-e2e.json). The scheduled pipeline captured an
+  initial snapshot and later WAL changes. It retried after a Connect interruption, recorded a
+  backlog alert for a 1,005-order synthetic load and verified a PostgreSQL restore at offset 1,010.
+- [Batch correctness tests](tests/test_postgres.py) cover late SCD2 updates, idempotent replay and
+  reconciliation. [Measured local runs](evidence/benchmark.json) separate load, update and replay.
 
 ## Start the local service
 
