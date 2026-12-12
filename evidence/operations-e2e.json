@@ -1,0 +1,70 @@
+{
+  "verified_at": "2026-12-12T11:36:10.182275+00:00",
+  "source_version": "16.16 (Debian 16.16-1.pgdg12+1)",
+  "wal_level": "logical",
+  "replication_plugin": "pgoutput",
+  "replication_slot_active": true,
+  "debezium_version": "3.2.4.Final",
+  "kafka_version": "4.1.1 (pinned service image)",
+  "airflow_version": "3.1.8",
+  "dbt_versions": [
+    "- postgres: 1.11.0 - Up to date!"
+  ],
+  "snapshot_events": 3,
+  "wal_events": 2,
+  "warehouse_events": 5,
+  "next_offset": 5,
+  "initial_dbt_sales": [
+    [
+      "2025-01-04",
+      "EU",
+      1,
+      3500
+    ]
+  ],
+  "updated_dbt_sales": [
+    [
+      "2025-01-04",
+      "NA",
+      1,
+      5250
+    ]
+  ],
+  "dbt_tests_passed": 10,
+  "source_rollback_verified": true,
+  "warehouse_rollback_verified": true,
+  "replay_verified": true,
+  "scheduled_initial_run": "scheduled__2025-01-01T00:00:00+00:00",
+  "replication_role_restricted": true,
+  "load_check": {
+    "synthetic_orders": 1005,
+    "final_offset": 1010,
+    "backlog_alert": true,
+    "elapsed_seconds": 48.6
+  },
+  "airflow_runs": {
+    "scheduled__2025-01-01T00:00:00+00:00": "success",
+    "cdc-smoke-wal": "success",
+    "cdc-smoke-replay": "success",
+    "cdc-smoke-load-1": "success",
+    "cdc-smoke-load-2": "success",
+    "cdc-smoke-capture-retry": "success"
+  },
+  "automatic_retry": {
+    "run_id": "cdc-smoke-capture-retry",
+    "initial_state": "up_for_retry",
+    "completed_attempt": 2
+  },
+  "warehouse_restore": {
+    "restored": true,
+    "archive_bytes": 36047,
+    "archive_sha256": "efdb061a266a93308445834fbb2cd78ac64f383153650ff8c11d1c04b17ea3e6",
+    "warehouse": {
+      "events": 1010,
+      "orders": 1006,
+      "paid_cents": "1764000",
+      "sales_hash": "af96e0a108c89618c11249b380010ec7",
+      "next_offset": 1010
+    }
+  }
+}

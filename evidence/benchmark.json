@@ -1,0 +1,70 @@
+{
+  "scope": "single-node local PostgreSQL; elapsed seconds include client COPY and commit",
+  "excludes": "database creation, input generation, service startup and validation",
+  "platform": "Windows-10-10.0.19045-SP0",
+  "python": "3.13.15",
+  "postgresql": "16.16 (Debian 16.16-1.pgdg12+1)",
+  "repeats": 3,
+  "datasets": {
+    "initial": {
+      "seed": 74,
+      "generated_orders": 3000,
+      "input_rows": 3716,
+      "bytes": 1047775,
+      "sha256": "b5fb9b7c7f9c39d21123c2facd17834ff432e9670be5147984ad5f2e19361f7d"
+    },
+    "increment": {
+      "seed": 75,
+      "generated_orders": 300,
+      "input_rows": 379,
+      "bytes": 106790,
+      "sha256": "39f2691cd398cfd87c083a072f23dd071fbe5cfe3859e97c7cc2cf05fc7dec16"
+    }
+  },
+  "final_counts": {
+    "accepted_events": 3389,
+    "quarantined_records": 332,
+    "silver_orders": 2968,
+    "fact_rows": 2968,
+    "unresolved_facts": 0,
+    "paid_orders": 2837,
+    "reported_orders": 2837,
+    "silver_paid_cents": "115633771",
+    "gold_paid_cents": "115633771",
+    "overlapping_customer_intervals": 0,
+    "checks": {
+      "orders_present": true,
+      "all_orders_at_fact_grain": true,
+      "dimensions_resolved": true,
+      "customer_intervals_disjoint": true,
+      "order_counts_reconcile": true,
+      "cents_reconcile": true
+    }
+  },
+  "seconds": {
+    "initial": {
+      "runs": [
+        0.744494,
+        0.650635,
+        0.65126
+      ],
+      "median": 0.65126
+    },
+    "increment": {
+      "runs": [
+        0.154619,
+        0.129638,
+        0.12542
+      ],
+      "median": 0.129638
+    },
+    "replay": {
+      "runs": [
+        0.140757,
+        0.118696,
+        0.127012
+      ],
+      "median": 0.127012
+    }
+  }
+}

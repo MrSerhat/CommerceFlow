@@ -1,0 +1,129 @@
+# Opt-in, single-node live CDC and orchestration overlay for compose.yaml.
+x-source-settings: &source_settings
+  CF_SOURCE_HOST: source
+  CF_SOURCE_DB: commerceflow_source
+  CF_SOURCE_USER: commerceflow_source
+  CF_SOURCE_PASSWORD: ${CF_SOURCE_DB_PASSWORD:-${POSTGRES_PASSWORD:?Configure the local warehouse password}}
+  CF_REPLICATION_PASSWORD: ${CF_REPLICATION_PASSWORD:-}
+
+services:
+  postgres:
+    profiles: [postgres, live]
+
+  source:
+    profiles: [live]
+    image: postgres:16.16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37
+    command: ["postgres", "-c", "wal_level=logical", "-c", "max_slot_wal_keep_size=512MB"]
+    environment:
+      POSTGRES_DB: commerceflow_source
+      POSTGRES_USER: commerceflow_source
+      POSTGRES_PASSWORD: ${CF_SOURCE_DB_PASSWORD:-${POSTGRES_PASSWORD:?Configure the local warehouse password}}
+    volumes:
+      - source_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U commerceflow_source -d commerceflow_source"]
+      interval: 3s
+      timeout: 3s
+      retries: 25
+
+  kafka:
+    profiles: [live]
+    image: apache/kafka:4.1.1@sha256:0bc1bb2478f45b6cea78864df86acdc11e8df2c5172477819a4d12942cbe5d40
+    hostname: kafka
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:29093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:29093
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx512m"
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/9092'"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  connect:
+    profiles: [live]
+    image: quay.io/debezium/connect:3.2@sha256:bb7a4e3e44afe245fbb5b84b2acb3d8f29cceb9d6ab97d84d32311c7b167126c
+    depends_on:
+      source: {condition: service_healthy}
+      kafka: {condition: service_healthy}
+    environment:
+      <<: *source_settings
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: commerceflow-connect
+      CONFIG_STORAGE_TOPIC: commerceflow_connect_config
+      OFFSET_STORAGE_TOPIC: commerceflow_connect_offset
+      STATUS_STORAGE_TOPIC: commerceflow_connect_status
+      CONFIG_STORAGE_REPLICATION_FACTOR: "1"
+      OFFSET_STORAGE_REPLICATION_FACTOR: "1"
+      STATUS_STORAGE_REPLICATION_FACTOR: "1"
+      CONNECT_OFFSET_STORAGE_PARTITIONS: "1"
+      CONNECT_STATUS_STORAGE_PARTITIONS: "1"
+      CONNECT_CONFIG_PROVIDERS: env
+      CONNECT_CONFIG_PROVIDERS_ENV_CLASS: org.apache.kafka.common.config.provider.EnvVarConfigProvider
+      KAFKA_HEAP_OPTS: "-Xms256m -Xmx640m"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8083'"]
+      interval: 3s
+      timeout: 3s
+      retries: 35
+
+  airflow:
+    profiles: [live]
+    image: commerceflow-airflow:3.1.8-local
+    build:
+      context: .
+      dockerfile: Dockerfile.live
+    command: standalone
+    depends_on:
+      postgres: {condition: service_healthy}
+      connect: {condition: service_healthy}
+    environment:
+      <<: *source_settings
+      CF_WAREHOUSE_HOST: postgres
+      CF_WAREHOUSE_DB: commerceflow
+      CF_WAREHOUSE_USER: commerceflow
+      CF_WAREHOUSE_PASSWORD: ${POSTGRES_PASSWORD:?Configure the local warehouse password}
+      CF_KAFKA: kafka:9092
+      CF_CONNECT_URL: http://connect:8083
+      CF_CDC_SCHEDULE: ${CF_CDC_SCHEDULE-*/5 * * * *}
+      CF_CDC_START_PAUSED: ${CF_CDC_START_PAUSED:-false}
+      CF_CONNECT_READY_SECONDS: ${CF_CONNECT_READY_SECONDS:-90}
+      CF_CDC_RETRY_SECONDS: ${CF_CDC_RETRY_SECONDS:-30}
+      CF_CDC_WARN_BACKLOG: ${CF_CDC_WARN_BACKLOG:-2000}
+      CF_CDC_WARN_WAL_BYTES: ${CF_CDC_WARN_WAL_BYTES:-67108864}
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/commerceflow/dags
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: /opt/airflow/state/simple_auth_manager_passwords.json.generated
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: sqlite:////opt/airflow/state/airflow.db
+      AIRFLOW__CORE__PARALLELISM: "2"
+      AIRFLOW__DAG_PROCESSOR__PARSING_PROCESSES: "1"
+      AIRFLOW__DAG_PROCESSOR__REFRESH_INTERVAL: "5"
+      AIRFLOW__API__WORKERS: "1"
+    volumes:
+      - airflow_data:/opt/airflow/state
+    ports:
+      - "127.0.0.1:${AIRFLOW_PORT:-58080}:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/127.0.0.1/8080'"]
+      interval: 4s
+      timeout: 4s
+      retries: 30
+      start_period: 15s
+
+volumes:
+  source_data:
+  kafka_data:
+  airflow_data:

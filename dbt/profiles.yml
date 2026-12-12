@@ -1,0 +1,12 @@
+commerceflow:
+  target: local
+  outputs:
+    local:
+      type: postgres
+      host: "{{ env_var('CF_WAREHOUSE_HOST', '127.0.0.1') }}"
+      port: "{{ env_var('CF_WAREHOUSE_PORT', '5432') | int }}"
+      user: "{{ env_var('CF_WAREHOUSE_USER', 'commerceflow') }}"
+      password: "{{ env_var('CF_WAREHOUSE_PASSWORD') }}"
+      dbname: "{{ env_var('CF_WAREHOUSE_DB', 'commerceflow') }}"
+      schema: analytics
+      threads: 2

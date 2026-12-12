@@ -1,0 +1,12 @@
+FROM ghcr.io/astral-sh/uv:0.13.9@sha256:d3b601f0c7b118bc1753febf7c41cc80981df678445e0254284eecf84db79a7d AS tools
+FROM apache/airflow:slim-3.1.8-python3.13@sha256:54ebf19234e18630b2401374b94170e98ddf6c1273ace389e3c54b3eee4e66e6
+
+COPY --from=tools /uv /usr/local/bin/uv
+ENV UV_LINK_MODE=copy UV_NO_CACHE=1
+RUN mkdir -p /opt/airflow/commerceflow /opt/airflow/state
+WORKDIR /opt/airflow/commerceflow
+COPY --chown=airflow:0 pyproject.toml uv.lock ./
+RUN uv sync --locked --no-dev --extra live --python /usr/local/bin/python
+COPY --chown=airflow:0 commerceflow ./commerceflow
+COPY --chown=airflow:0 dbt ./dbt
+COPY --chown=airflow:0 dags ./dags

@@ -1,0 +1,42 @@
+{
+  "verified_at": "2026-12-12T09:21:03.668771+00:00",
+  "source_version": "16.16 (Debian 16.16-1.pgdg12+1)",
+  "wal_level": "logical",
+  "replication_plugin": "pgoutput",
+  "replication_slot_active": true,
+  "debezium_version": "3.2.4.Final",
+  "kafka_version": "4.1.1 (pinned service image)",
+  "airflow_version": "3.1.8",
+  "dbt_versions": [
+    "- postgres: 1.11.0 - Up to date!"
+  ],
+  "snapshot_events": 3,
+  "wal_events": 2,
+  "warehouse_events": 5,
+  "next_offset": 5,
+  "initial_dbt_sales": [
+    [
+      "2025-01-04",
+      "EU",
+      1,
+      3500
+    ]
+  ],
+  "updated_dbt_sales": [
+    [
+      "2025-01-04",
+      "NA",
+      1,
+      5250
+    ]
+  ],
+  "dbt_tests_passed": 10,
+  "source_rollback_verified": true,
+  "warehouse_rollback_verified": true,
+  "replay_verified": true,
+  "airflow_runs": {
+    "cdc-smoke-initial": "success",
+    "cdc-smoke-wal": "success",
+    "cdc-smoke-replay": "success"
+  }
+}

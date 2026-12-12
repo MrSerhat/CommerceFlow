@@ -1,0 +1,14 @@
+{
+  "dbt_versions": "1.11.9 1.11.0",
+  "original_warehouse_unchanged": true,
+  "core_tests_passed": 30,
+  "airflow_state": "success",
+  "airflow_run": "local-provision-20261212T092415",
+  "analytics_daily_sales_rows": 2,
+  "original_warehouse_summary": {
+    "bronze_events": 41,
+    "silver_orders": 30,
+    "paid_orders": 29,
+    "revenue_cents": 870778
+  }
+}
