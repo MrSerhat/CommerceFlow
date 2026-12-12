@@ -12,7 +12,7 @@ and refresh affected business keys. Analysts need fact-level lineage and a daily
 whose sums and counts match the source grain. Divide concurrent loaders into serialized transactions
 for the initial slice.
 
-This project provides a batch CLI and a manually triggered Airflow microbatch. The local target
+This project provides a batch CLI and an Airflow microbatch with scheduled or manual runs. The local target
 is visibility after the warehouse commit and dbt build.
 An interrupted batch can be replayed after rollback if its input is available. The default
 Compose profile keeps one loopback-bound PostgreSQL service, and the generator contains no PII.
@@ -82,7 +82,7 @@ order-state event. Correcting that date is an upstream business correction and c
 | CF-04 | Atomic batch and serialized writers | Multiple writers may increase throughput. Per-key coordination adds lock-order and snapshot complexity. Retain simple lock semantics while a single loader meets the required volume. |
 | CF-05 | SQL migrations and direct CLI for the first slice | dbt would improve lineage and model-level contracts. Airflow would add scheduling and retries. Add them after the first model and replay contracts are verified. |
 | CF-06 | Add an opt-in transactional outbox and Debezium PostgreSQL connector | Keep business state and its event in the same source commit. A versioned event contract avoids coupling the warehouse to arbitrary source table changes. |
-| CF-07 | Use Airflow for bounded capture, validation and dbt build | A continuously running sink would lower latency and add another operational process. A manual local DAG provides visible task boundaries and supports explicit replay. |
+| CF-07 | Use Airflow for bounded capture, monitoring, validation and dbt build | A continuously running sink would lower latency and add another operational process. A scheduled DAG with explicit task boundaries supports retries and replay. |
 
 ## Capacity, security and recovery
 
@@ -114,7 +114,7 @@ encrypted backups, retention and audit records under deployment-specific control
 | Missing or incompatible fields | Quarantine with a stable reason and fingerprint. |
 | Unknown dimension or late update | Fact remains visible as unresolved. A valid later dimension or history event resolves the lookup. |
 | Crash before commit | PostgreSQL rolls back staged effects. Replay the original batch and reconcile. |
-| Host loss | Restore from backed-up source and database state. No disaster recovery drill has been run. |
+| Host loss | Local warehouse archive restore is tested. Recovery from host loss also requires coordinated source, Kafka and Airflow backups. |
 
 ## Live CDC and orchestration
 
@@ -141,12 +141,20 @@ rolls them back together. The consumer stops if Kafka retention moved past the c
 the topic was replaced. Keep the source slot, broker and warehouse volumes together and check
 replication lag and retained WAL when operating the profile.
 
+Airflow schedules the local DAG every five minutes by default. Execution is serialized and capture
+retries are bounded. `bronze.cdc_health` retains per-run Kafka backlog, connector state, slot
+state, WAL lag and local alerts. The archive drill verifies a warehouse PostgreSQL restore,
+including dbt sales and the checkpoint, in a new database within the local cluster.
+
 dbt builds `analytics.stg_orders`, `analytics.fct_orders` and `analytics.daily_sales`.
 It tests order uniqueness, required attributes, accepted statuses and exact reconciliation
 against the existing Gold report. The SQL warehouse continues to apply incremental entity
 updates. The small analytics mart rebuilds on each successful DAG run.
 
 The opt-in demo uses one Kafka broker, a separate source database, Docker-internal Kafka and
-Connect endpoints and Airflow standalone with SQLite metadata. Local source and warehouse
-owners share the developer test password supplied through the environment. Hosted production
-requires separate identities, durable Airflow metadata, monitoring and a verified recovery plan.
+Connect endpoints and Airflow standalone with SQLite metadata. Local settings support distinct
+source and warehouse passwords and a dedicated Debezium replication identity with SELECT on the
+outbox. The Compose owner remains the warehouse bootstrap identity. Hosted production requires
+a deployment-specific identity model, durable Airflow metadata, an alert destination and recovery
+validation across the source, broker and warehouse. Throughput and recovery objectives require
+measurements on the actual workload and target infrastructure.

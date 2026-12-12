@@ -1,6 +1,7 @@
 """Exercise a fresh stack from source transactions to scheduled dbt results."""
 
 import json
+import sqlite3
 import subprocess
 import time
 from datetime import UTC, datetime
@@ -16,6 +17,7 @@ from commerceflow.live import (
     request,
     warehouse_checkpoint,
 )
+from commerceflow.operations import monitor
 from commerceflow.outbox import publish
 from commerceflow.pipeline import connect
 
@@ -54,6 +56,10 @@ def task_logs(run_id):
 def run_dag(run_id):
     triggered = airflow("dags", "trigger", DAG, "--run-id", run_id, check=False)
     require(triggered.returncode == 0, triggered.stdout + triggered.stderr)
+    wait_for_dag(run_id)
+
+
+def wait_for_dag(run_id):
     deadline = time.monotonic() + 210
     while time.monotonic() < deadline:
         result = airflow("dags", "state", DAG, run_id, check=False)
@@ -84,6 +90,15 @@ def sales(warehouse):
 def warehouse_rows(dsn):
     with connect(dsn) as connection:
         return connection.execute("SELECT count(*) FROM bronze.events").fetchone()[0]
+
+
+def scheduled_run():
+    with sqlite3.connect("file:/opt/airflow/state/airflow.db?mode=ro", uri=True) as metadata:
+        row = metadata.execute(
+            "SELECT run_id FROM dag_run WHERE dag_id = ? AND run_type = 'scheduled' ORDER BY id",
+            (DAG,),
+        ).fetchone()
+    return row[0] if row else None
 
 
 def expect_failure(function, message):
@@ -121,7 +136,9 @@ def main():
         "Airflow to register the CommerceFlow DAG",
         timeout=100,
     )
-    run_dag("cdc-smoke-initial")
+    airflow("dags", "unpause", DAG)
+    initial_run_id = poll_until(scheduled_run, "the first scheduled DAG run", timeout=90)
+    wait_for_dag(initial_run_id)
     initial_sales = sales(warehouse)
     require(initial_sales == [["2025-01-04", "EU", 1, 3500]], "Unexpected initial dbt sales")
     initial = warehouse_checkpoint(warehouse)
@@ -167,15 +184,68 @@ def main():
         and high_watermark() == 5,
         "Replay changed counts, offsets or sales",
     )
+    started = time.perf_counter()
+    order_count = 1005
+    bulk = (
+        make_event(
+            f"load-{index:05d}",
+            "order",
+            8,
+            {
+                **order,
+                "order_id": f"load-{index:05d}",
+                "units": 1,
+            },
+        )
+        for index in range(order_count)
+    )
+    require(publish(source, bulk) == order_count, "Synthetic load did not publish all orders")
+    expected_offset = 5 + order_count
+    poll_until(lambda: high_watermark() == expected_offset, "all synthetic load changes")
+    metrics, alerts = monitor("cdc-smoke-backlog", 100, 67_108_864)
+    require(
+        metrics["kafka_backlog"] == order_count and "kafka_backlog_above_threshold" in alerts,
+        "Backlog alert was not raised",
+    )
+    run_dag("cdc-smoke-load-1")
+    require(
+        warehouse_checkpoint(warehouse)["next_offset"] == 1005,
+        "First scheduled-size batch did not respect its 1,000-record bound",
+    )
+    run_dag("cdc-smoke-load-2")
+    elapsed = time.perf_counter() - started
+    require(
+        warehouse_checkpoint(warehouse)["next_offset"] == expected_offset
+        and sales(warehouse) == [["2025-01-04", "NA", order_count + 1, 5250 + 1750 * order_count]],
+        "The two load batches did not reconcile",
+    )
+    with connect(warehouse) as connection:
+        alert_exists = connection.execute(
+            "SELECT alerts ? 'kafka_backlog_above_threshold' FROM bronze.cdc_health WHERE run_id=%s",
+            ("cdc-smoke-backlog",),
+        ).fetchone()
+    require(alert_exists == (True,), "The backlog alert was not persisted")
     with connect(source) as connection:
         level = connection.execute("SHOW wal_level").fetchone()[0]
         source_version = connection.execute("SHOW server_version").fetchone()[0]
         plugin, active = connection.execute(
             "SELECT plugin, active FROM pg_replication_slots WHERE slot_name='commerceflow_outbox'"
         ).fetchone()
+        replication_access = connection.execute(
+            """
+            SELECT rolreplication, rolsuper,
+                has_table_privilege(rolname,'store.outbox','SELECT'),
+                has_table_privilege(rolname,'store.outbox','INSERT')
+            FROM pg_roles WHERE rolname='commerceflow_cdc'
+            """
+        ).fetchone()
     require(
         (level, plugin, active) == ("logical", "pgoutput", True),
         "Debezium replication slot did not remain active",
+    )
+    require(
+        replication_access == (True, False, True, False),
+        "The CDC role has unexpected outbox privileges",
     )
     dbt = subprocess.run([".venv/bin/dbt", "--version"], capture_output=True, text=True, check=True)
     dbt_results = json.loads(Path("dbt/target/run_results.json").read_text(encoding="utf-8"))
@@ -204,7 +274,7 @@ def main():
         ],
         "snapshot_events": final["snapshot_events"],
         "wal_events": final["wal_events"],
-        "warehouse_events": warehouse_rows(warehouse),
+        "warehouse_events": final["next_offset"],
         "next_offset": final["next_offset"],
         "initial_dbt_sales": initial_sales,
         "updated_dbt_sales": updated,
@@ -212,9 +282,23 @@ def main():
         "source_rollback_verified": True,
         "warehouse_rollback_verified": True,
         "replay_verified": True,
+        "scheduled_initial_run": initial_run_id,
+        "replication_role_restricted": True,
+        "load_check": {
+            "synthetic_orders": order_count,
+            "final_offset": expected_offset,
+            "backlog_alert": True,
+            "elapsed_seconds": round(elapsed, 3),
+        },
         "airflow_runs": {
             run_id: "success"
-            for run_id in ("cdc-smoke-initial", "cdc-smoke-wal", "cdc-smoke-replay")
+            for run_id in (
+                initial_run_id,
+                "cdc-smoke-wal",
+                "cdc-smoke-replay",
+                "cdc-smoke-load-1",
+                "cdc-smoke-load-2",
+            )
         },
     }
     print("COMMERCEFLOW_LIVE_RESULT=" + json.dumps(report), flush=True)

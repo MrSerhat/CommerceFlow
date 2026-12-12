@@ -17,7 +17,7 @@ from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
 
 from commerceflow.contract import MAX_LINE_BYTES
-from commerceflow.outbox import PUBLICATION, initialize_source, publish
+from commerceflow.outbox import PUBLICATION, REPLICATION_ROLE, initialize_source, publish
 from commerceflow.pipeline import connect, initialize, load_transaction, source_records, validate
 
 TOPIC = "commerceflow_source.store.outbox"
@@ -100,7 +100,7 @@ def poll_until(check, description, timeout=90):
 
 
 def prepare():
-    initialize_source(database_dsn("source"))
+    initialize_source(database_dsn("source"), os.getenv("CF_REPLICATION_PASSWORD"))
     warehouse = database_dsn("warehouse")
     initialize(warehouse)
     with connect(warehouse) as connection:
@@ -124,13 +124,17 @@ def prepare():
 
 
 def configure():
+    separate_login = bool(os.getenv("CF_REPLICATION_PASSWORD"))
+    connect_timeout = int(os.getenv("CF_CONNECT_READY_SECONDS", "90"))
     config = {
         "connector.class": "io.debezium.connector.postgresql.PostgresConnector",
         "database.hostname": os.environ["CF_SOURCE_HOST"],
         "database.port": os.getenv("CF_SOURCE_PORT", "5432"),
         "database.dbname": os.environ["CF_SOURCE_DB"],
-        "database.user": os.environ["CF_SOURCE_USER"],
-        "database.password": "${env:CF_SOURCE_PASSWORD}",
+        "database.user": REPLICATION_ROLE if separate_login else os.environ["CF_SOURCE_USER"],
+        "database.password": (
+            "${env:CF_REPLICATION_PASSWORD}" if separate_login else "${env:CF_SOURCE_PASSWORD}"
+        ),
         "topic.prefix": "commerceflow_source",
         "plugin.name": "pgoutput",
         "slot.name": SLOT,
@@ -146,7 +150,7 @@ def configure():
         "value.converter": "org.apache.kafka.connect.json.JsonConverter",
         "value.converter.schemas.enable": "false",
     }
-    poll_until(lambda: request("/connector-plugins"), "Kafka Connect API")
+    poll_until(lambda: request("/connector-plugins"), "Kafka Connect API", timeout=connect_timeout)
     path = f"/connectors/{CONNECTOR}/config"
     current = request(path, missing_ok=True)
     if current is None or any(current.get(key) != value for key, value in config.items()):
@@ -165,7 +169,7 @@ def configure():
             and all(t["state"] == "RUNNING" for t in tasks)
         )
 
-    poll_until(running, "running Debezium connector and task")
+    poll_until(running, "running Debezium connector and task", timeout=connect_timeout)
 
 
 def decode_envelope(value: bytes) -> tuple[str, bytes]:
@@ -286,7 +290,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("bootstrap")
-    commands.add_parser("validate")
+    health = commands.add_parser("validate")
+    health.add_argument("--allow-empty", action="store_true")
     send = commands.add_parser("publish")
     send.add_argument("path", type=Path)
     consume = commands.add_parser("load")
@@ -305,6 +310,12 @@ def main():
             )
         elif args.command == "validate":
             report = validate(database_dsn("warehouse"))
+            if (
+                args.allow_empty
+                and report["accepted_events"] == 0
+                and report["quarantined_records"] == 0
+            ):
+                report["checks"].pop("orders_present")
             print(json.dumps(report, default=str))
             return int(not all(report["checks"].values()))
         else:

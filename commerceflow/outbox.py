@@ -1,11 +1,13 @@
 """Publish source state changes and immutable CDC events atomically."""
 
+from psycopg import sql
 from psycopg.types.json import Jsonb
 
 from commerceflow.contract import parse_event
 from commerceflow.pipeline import KINDS, connect
 
 PUBLICATION = "commerceflow_outbox"
+REPLICATION_ROLE = "commerceflow_cdc"
 OUTBOX_DDL = """
 CREATE SCHEMA IF NOT EXISTS store;
 CREATE TABLE IF NOT EXISTS store.entity_state (
@@ -24,7 +26,7 @@ CREATE TABLE IF NOT EXISTS store.outbox (
 """
 
 
-def initialize_source(dsn: str) -> None:
+def initialize_source(dsn: str, replication_password: str | None = None) -> None:
     with connect(dsn) as connection:
         connection.execute("SELECT pg_advisory_xact_lock(6034107116)")
         connection.execute(OUTBOX_DDL)
@@ -35,6 +37,24 @@ def initialize_source(dsn: str) -> None:
                 "CREATE PUBLICATION commerceflow_outbox FOR TABLE store.outbox "
                 "WITH (publish = 'insert')"
             )
+        if replication_password:
+            role = sql.Identifier(REPLICATION_ROLE)
+            existing = connection.execute(
+                "SELECT rolcanlogin, rolreplication, rolsuper FROM pg_roles WHERE rolname = %s",
+                (REPLICATION_ROLE,),
+            ).fetchone()
+            if existing is None:
+                connection.execute(
+                    sql.SQL("CREATE ROLE {} LOGIN REPLICATION PASSWORD {}").format(
+                        role, sql.Literal(replication_password)
+                    )
+                )
+            elif existing != (True, True, False):
+                raise ValueError(
+                    "The configured CDC login must be a non-superuser replication role"
+                )
+            connection.execute(sql.SQL("GRANT USAGE ON SCHEMA store TO {}").format(role))
+            connection.execute(sql.SQL("GRANT SELECT ON store.outbox TO {}").format(role))
 
 
 def publish(dsn: str, raw_events, *, inject_failure: bool = False) -> int:
